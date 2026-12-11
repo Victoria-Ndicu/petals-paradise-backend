@@ -58,10 +58,15 @@ Do not use these values in production; production requires a configured
   `STORAGE_PUBLIC_BASE` plus the object's key, for example
   `https://branch.storage.c-2.us-east-2.aws.neon.tech/flowers/peony.jpg`. Leave the **Image**
   upload field empty; uploaded files take precedence if both image fields are set. Add **Image
-  alt** text for accessibility.
+  alt** text for accessibility. Variant rows have their own image, image URL, and alt text fields
+  for size-specific photos; their images are returned with the corresponding catalogue variants.
 - Create an active category before creating a product. Add the name, description, image URL,
   image alt text, and stock policy; add one or more active price variants in the inline variant
-  table (prices are whole KES). Save as **Draft**, then select the product in the product list
+  table (prices are whole KES). For size-based bouquets, create one product for the flower
+  variety (for example, **Red Roses**) and add a variant for each stem count, with labels such
+  as **20 stems**, **50 stems**, **70 stems**, and **100 stems** and the corresponding prices.
+  Set each variant's image fields to show the photo for that size.
+  Save as **Draft**, then select the product in the product list
   and choose **Publish selected products**. Only published products appear in the public API;
   publishing also triggers the product's Brevo sync after the database transaction commits.
 - Public product and delivery-option responses include `Cache-Control` headers for short-lived

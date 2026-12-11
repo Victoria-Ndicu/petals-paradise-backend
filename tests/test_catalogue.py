@@ -38,6 +38,17 @@ class CatalogueTests(BaseTest):
         p = self.client.get("/api/v1/products/roses").data
         self.assertEqual(p["image"], "https://images.example.test/roses.jpg")
 
+    def test_variant_image_is_returned_with_its_variant(self):
+        self.small.image_url = "https://images.example.test/roses-20.jpg"
+        self.small.image_alt = "Bouquet of 20 red roses"
+        self.small.save(update_fields=["image_url", "image_alt"])
+
+        p = self.client.get("/api/v1/products/roses").data
+
+        self.assertEqual(p["variants"][0]["image"], "https://images.example.test/roses-20.jpg")
+        self.assertEqual(p["variants"][0]["imageAlt"], "Bouquet of 20 red roses")
+        self.assertEqual(p["variants"][1]["image"], "")
+
     def test_tracked_product_reports_stock_state_not_a_fake_count(self):
         p = self.client.get("/api/v1/products/tracked").data
         self.assertEqual(p["variants"][0]["availability"], "in_stock")

@@ -6,10 +6,12 @@ from .models import DeliveryOption, DeliverySlot, Product, ProductPresentation, 
 class VariantSerializer(serializers.ModelSerializer):
     priceKes = serializers.IntegerField(source="price_kes", read_only=True)
     availability = serializers.CharField(read_only=True)
+    image = serializers.CharField(source="image_src", read_only=True)
+    imageAlt = serializers.CharField(source="image_alt", read_only=True)
 
     class Meta:
         model = ProductVariant
-        fields = ["id", "label", "priceKes", "availability"]
+        fields = ["id", "label", "priceKes", "availability", "image", "imageAlt"]
 
 
 class PresentationSerializer(serializers.ModelSerializer):

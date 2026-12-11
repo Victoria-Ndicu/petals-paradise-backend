@@ -100,6 +100,9 @@ class ProductVariant(models.Model):
 
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="variants")
     label = models.CharField(max_length=80, help_text="Customer-facing label, e.g. 'Classic (12 stems)'")
+    image = models.ImageField(upload_to="product_variants/", blank=True)
+    image_url = models.URLField(max_length=500, blank=True)
+    image_alt = models.CharField(max_length=200, blank=True)
     price_kes = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     sort_order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
@@ -113,6 +116,10 @@ class ProductVariant(models.Model):
 
     def __str__(self):
         return f"{self.product} - {self.label}"
+
+    @property
+    def image_src(self) -> str:
+        return self.image.url if self.image else self.image_url
 
     def clean(self):
         if self.product_id and self.product.stock_policy == Product.StockPolicy.TRACKED and self.stock_quantity is None:
