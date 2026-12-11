@@ -14,6 +14,7 @@ from apps.orders.models import Order
 from apps.orders.views import get_idempotency_key
 
 from . import services
+from .serializers import MpesaPaymentInitSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +28,12 @@ class MpesaPaymentView(APIView):
 
     def post(self, request, order_id):
         key = get_idempotency_key(request)
+        serializer = MpesaPaymentInitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         order = get_object_or_404(Order.objects.filter(customer=request.user), pk=order_id)
-        payment = services.initiate_mpesa_payment(order.pk, key)
+        payment = services.initiate_mpesa_payment(
+            order.pk, key, phone=serializer.validated_data["phoneNumber"]
+        )
         # Only safe identifiers and a status leave the server; no provider payloads.
         return Response(
             {
@@ -53,7 +58,7 @@ class MpesaWebhookView(APIView):
         expected = settings.MPESA_CALLBACK_SECRET
         if expected and not hmac.compare_digest(secret.encode(), expected.encode()):
             raise Http404()
-        if not expected and not settings.DEBUG and settings.MPESA_ENV == "production":
+        if not expected and not settings.DEBUG:
             raise Http404()  # never accept unauthenticated callbacks in production
 
         try:

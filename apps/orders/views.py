@@ -35,7 +35,7 @@ def get_idempotency_key(request) -> str:
 
 
 def order_queryset():
-    return Order.objects.select_related("customer").prefetch_related("items", "events")
+    return Order.objects.select_related("customer").prefetch_related("items", "events", "payments")
 
 
 class OrderCreateView(APIView):
@@ -64,6 +64,10 @@ class OrderDetailView(APIView):
         if not request.user.is_staff:
             qs = qs.filter(customer=request.user)  # others get 404, not 403: no existence leak
         order = get_object_or_404(qs, pk=order_id)
+        from apps.payments.services import maybe_reconcile
+
+        maybe_reconcile(order)
+        order.refresh_from_db()
 
         serializer = StaffOrderSerializer if request.user.is_staff else OrderSerializer
         return Response(serializer(order).data)

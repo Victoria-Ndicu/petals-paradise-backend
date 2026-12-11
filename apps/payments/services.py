@@ -47,7 +47,7 @@ FAILURE_REASONS = {
 
 
 # ------------------------------------------------------------------ initiation
-def initiate_mpesa_payment(order_id, idempotency_key: str) -> Payment:
+def initiate_mpesa_payment(order_id, idempotency_key: str, *, phone: str) -> Payment:
     """Start (or replay) an STK Push for an order. Returns the Payment."""
     # Resolve any earlier pending attempt first, outside the lock (it does HTTP).
     for stale in Payment.objects.filter(order_id=order_id, status=Payment.Status.PENDING).exclude(
@@ -88,7 +88,7 @@ def initiate_mpesa_payment(order_id, idempotency_key: str) -> Payment:
                 order=order,
                 amount_kes=order.total_kes,  # server-calculated, never from the client
                 currency=order.currency,
-                phone=order.mpesa_phone,
+                phone=phone,
                 idempotency_key=idempotency_key,
             )
         except IntegrityError:

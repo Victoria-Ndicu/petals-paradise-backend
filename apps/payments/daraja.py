@@ -7,6 +7,7 @@ import base64
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo
 
 import requests
@@ -44,7 +45,18 @@ class StkQueryResult:
 
 
 def _base_url() -> str:
-    return BASE_URLS.get(settings.MPESA_ENV, BASE_URLS["sandbox"])
+    try:
+        return BASE_URLS[settings.MPESA_ENV]
+    except KeyError as exc:
+        raise DarajaError("MPESA_ENV must be 'sandbox' or 'production'.") from exc
+
+
+def _payment_profile() -> tuple[str, str, str]:
+    if settings.MPESA_ACCOUNT_TYPE == "paybill":
+        return "CustomerPayBillOnline", settings.MPESA_SHORTCODE, settings.MPESA_SHORTCODE
+    if settings.MPESA_ACCOUNT_TYPE == "till":
+        return "CustomerBuyGoodsOnline", settings.MPESA_TILL_NUMBER, settings.MPESA_SHORTCODE
+    raise DarajaError("MPESA_ACCOUNT_TYPE must be 'paybill' or 'till'.")
 
 
 def _timestamp() -> str:
@@ -62,6 +74,14 @@ def _require_config() -> None:
         for n in ("MPESA_CONSUMER_KEY", "MPESA_CONSUMER_SECRET", "MPESA_SHORTCODE", "MPESA_PASSKEY")
         if not getattr(settings, n, "")
     ]
+    if settings.MPESA_ENV not in BASE_URLS:
+        raise DarajaError("MPESA_ENV must be 'sandbox' or 'production'.")
+    if settings.MPESA_ACCOUNT_TYPE not in ("paybill", "till"):
+        raise DarajaError("MPESA_ACCOUNT_TYPE must be 'paybill' or 'till'.")
+    if settings.MPESA_ENV == "sandbox" and settings.MPESA_ACCOUNT_TYPE != "paybill":
+        raise DarajaError("The M-Pesa sandbox uses Paybill settings.")
+    if settings.MPESA_ACCOUNT_TYPE == "till" and not settings.MPESA_TILL_NUMBER:
+        missing.append("MPESA_TILL_NUMBER")
     if missing:
         raise DarajaError(f"M-Pesa is not configured (missing {', '.join(missing)}).")
 
@@ -91,11 +111,14 @@ def get_access_token() -> str:
 
 def callback_url() -> str:
     base = settings.MPESA_CALLBACK_BASE_URL.rstrip("/")
-    if not base:
-        raise DarajaError("MPESA_CALLBACK_BASE_URL is not configured.")
+    parsed = urlparse(base)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise DarajaError("MPESA_CALLBACK_BASE_URL must be a public HTTPS URL.")
+    if not settings.MPESA_CALLBACK_SECRET and not settings.DEBUG:
+        raise DarajaError("MPESA_CALLBACK_SECRET is required outside development.")
     path = "/api/v1/webhooks/mpesa"
     if settings.MPESA_CALLBACK_SECRET:
-        path += f"/{settings.MPESA_CALLBACK_SECRET}"
+        path += f"/{quote(settings.MPESA_CALLBACK_SECRET, safe='')}"
     return base + path
 
 
@@ -121,15 +144,17 @@ def _post(path: str, payload: dict) -> dict:
 
 
 def stk_push(*, amount_kes: int, phone: str, account_reference: str, description: str) -> StkPushResult:
+    _require_config()
     timestamp = _timestamp()
+    transaction_type, party_b, business_shortcode = _payment_profile()
     payload = {
-        "BusinessShortCode": settings.MPESA_SHORTCODE,
+        "BusinessShortCode": business_shortcode,
         "Password": _password(timestamp),
         "Timestamp": timestamp,
-        "TransactionType": settings.MPESA_TRANSACTION_TYPE,
+        "TransactionType": transaction_type,
         "Amount": int(amount_kes),
         "PartyA": phone,
-        "PartyB": settings.MPESA_SHORTCODE,
+        "PartyB": party_b,
         "PhoneNumber": phone,
         "CallBackURL": callback_url(),
         "AccountReference": account_reference[:12],
@@ -149,6 +174,7 @@ def stk_push(*, amount_kes: int, phone: str, account_reference: str, description
 def stk_query(checkout_request_id: str) -> StkQueryResult:
     """Ask Safaricom for the outcome of an STK push. Raises DarajaPending while
     the customer is still on the PIN prompt."""
+    _require_config()
     timestamp = _timestamp()
     payload = {
         "BusinessShortCode": settings.MPESA_SHORTCODE,

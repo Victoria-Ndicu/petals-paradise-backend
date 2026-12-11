@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.catalogue",
     "apps.orders",
+    "apps.payments",
     "apps.inquiries",
 ]
 
@@ -257,6 +258,7 @@ REST_FRAMEWORK = {
         "signup": os.environ.get("THROTTLE_SIGNUP", "10/hour"),
         "inquiry": os.environ.get("THROTTLE_INQUIRY", "5/hour"),
         "order_create": os.environ.get("THROTTLE_ORDER_CREATE", "20/hour"),
+        "payment_init": os.environ.get("THROTTLE_PAYMENT_INIT", "10/hour"),
     },
 }
 
@@ -270,6 +272,22 @@ MAX_DELIVERY_DAYS_AHEAD = int(os.environ.get("MAX_DELIVERY_DAYS_AHEAD", "90"))
 # Payments are handled outside this service for now, so staff confirm orders manually:
 # the default is a full day. Shorten it once an online payment service is connected.
 PAYMENT_TIMEOUT_MINUTES = int(os.environ.get("PAYMENT_TIMEOUT_MINUTES", "1440"))
+
+# --- M-Pesa Daraja --------------------------------------------------------
+MPESA_ENV = os.environ.get("MPESA_ENV", "sandbox").strip().lower()
+MPESA_ACCOUNT_TYPE = os.environ.get("MPESA_ACCOUNT_TYPE", "paybill").strip().lower()
+# In sandbox, Safaricom provides this Paybill shortcode. Production values must
+# be supplied explicitly; for a Till, this is the head-office shortcode.
+MPESA_SHORTCODE = os.environ.get(
+    "MPESA_SHORTCODE", "174379" if MPESA_ENV == "sandbox" else ""
+).strip()
+MPESA_TILL_NUMBER = os.environ.get("MPESA_TILL_NUMBER", "").strip()
+MPESA_CONSUMER_KEY = os.environ.get("MPESA_CONSUMER_KEY", "")
+MPESA_CONSUMER_SECRET = os.environ.get("MPESA_CONSUMER_SECRET", "")
+MPESA_PASSKEY = os.environ.get("MPESA_PASSKEY", "")
+MPESA_HTTP_TIMEOUT = int(os.environ.get("MPESA_HTTP_TIMEOUT", "15"))
+MPESA_CALLBACK_BASE_URL = os.environ.get("MPESA_CALLBACK_BASE_URL", "").rstrip("/")
+MPESA_CALLBACK_SECRET = os.environ.get("MPESA_CALLBACK_SECRET", "")
 
 # --- Production hardening -------------------------------------------------
 if not DEBUG:

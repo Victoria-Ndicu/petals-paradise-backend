@@ -121,6 +121,7 @@ class OrderSerializer(serializers.ModelSerializer):
     createdAt = serializers.DateTimeField(source="created_at")
     expiresAt = serializers.DateTimeField(source="expires_at")
     paidAt = serializers.DateTimeField(source="paid_at")
+    payment = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -139,6 +140,7 @@ class OrderSerializer(serializers.ModelSerializer):
             "createdAt",
             "expiresAt",
             "paidAt",
+            "payment",
         ]
 
     def get_recipient(self, obj):
@@ -152,6 +154,12 @@ class OrderSerializer(serializers.ModelSerializer):
             "date": obj.delivery_date.isoformat(),
             "slot": obj.delivery_slot_label,
         }
+
+    def get_payment(self, obj):
+        payment = next(iter(obj.payments.all()), None)
+        if payment is None:
+            return None
+        return {"status": payment.status, "receipt": payment.mpesa_receipt}
 
 
 

@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.core.management import call_command
+from django.test import override_settings
 from django.utils import timezone
 
 from apps.orders.models import Order
@@ -37,6 +38,7 @@ def callback_body(code=0, amount=5400, receipt="QGR7XYZ123", checkout=CHECKOUT):
     return {"Body": {"stkCallback": cb}}
 
 
+@override_settings(MPESA_CALLBACK_SECRET="s3cret", MPESA_CALLBACK_BASE_URL="https://api.example.com")
 class PaymentTests(BaseTest):
     URL = "/api/v1/webhooks/mpesa/s3cret"
 
@@ -46,7 +48,10 @@ class PaymentTests(BaseTest):
 
     def pay(self, key=None, order_id=None):
         return self.client.post(
-            f"/api/v1/orders/{order_id or self.order_id}/payments/mpesa", headers={"Idempotency-Key": key or idem()}
+            f"/api/v1/orders/{order_id or self.order_id}/payments/mpesa",
+            {"phoneNumber": "0712345678"},
+            format="json",
+            headers={"Idempotency-Key": key or idem()},
         )
 
     def start_payment(self):
@@ -74,6 +79,16 @@ class PaymentTests(BaseTest):
         self.assertEqual(r.status_code, 400)
         self.login(self.other)
         self.assertEqual(self.pay().status_code, 404)
+
+    def test_initiation_requires_a_valid_payer_phone(self):
+        response = self.client.post(
+            f"/api/v1/orders/{self.order_id}/payments/mpesa",
+            {"phoneNumber": "not-a-phone"},
+            format="json",
+            headers={"Idempotency-Key": idem()},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Payment.objects.count(), 0)
 
     def test_replayed_key_does_not_charge_twice(self):
         key = idem()
@@ -298,13 +313,58 @@ class DarajaClientTests(BaseTest):
             calls.append((path, payload))
             return {"_http": 200, "ResponseCode": "0", "CheckoutRequestID": "ws_CO_1", "MerchantRequestID": "m1"}
 
-        with mock.patch.object(daraja, "_post", side_effect=fake_post):
+        with (
+            override_settings(
+                MPESA_ENV="sandbox",
+                MPESA_ACCOUNT_TYPE="paybill",
+                MPESA_SHORTCODE="174379",
+                MPESA_TILL_NUMBER="",
+                MPESA_PASSKEY="test-passkey",
+                MPESA_CONSUMER_KEY="test-key",
+                MPESA_CONSUMER_SECRET="test-secret",
+                MPESA_CALLBACK_BASE_URL="https://api.example.com",
+                MPESA_CALLBACK_SECRET="s3cret",
+            ),
+            mock.patch.object(daraja, "_post", side_effect=fake_post),
+        ):
             res = daraja.stk_push(amount_kes=100, phone="254712345678", account_reference="PP-ABCDEFGH", description="Petals")
         path, payload = calls[0]
         self.assertEqual(path, "/mpesa/stkpush/v1/processrequest")
         self.assertEqual(payload["Amount"], 100)
+        self.assertEqual(payload["BusinessShortCode"], "174379")
+        self.assertEqual(payload["PartyB"], "174379")
+        self.assertEqual(payload["TransactionType"], "CustomerPayBillOnline")
         self.assertEqual(payload["CallBackURL"], "https://api.example.com/api/v1/webhooks/mpesa/s3cret")
         self.assertEqual(res.checkout_request_id, "ws_CO_1")
+
+    def test_till_profile_uses_store_shortcode_and_till_number(self):
+        from apps.payments import daraja
+
+        calls = []
+
+        def fake_post(path, payload):
+            calls.append(payload)
+            return {"_http": 200, "ResponseCode": "0", "CheckoutRequestID": "ws_CO_2", "MerchantRequestID": "m2"}
+
+        with (
+            override_settings(
+                MPESA_ENV="production",
+                MPESA_ACCOUNT_TYPE="till",
+                MPESA_SHORTCODE="123456",
+                MPESA_TILL_NUMBER="654321",
+                MPESA_PASSKEY="test-passkey",
+                MPESA_CONSUMER_KEY="test-key",
+                MPESA_CONSUMER_SECRET="test-secret",
+                MPESA_CALLBACK_BASE_URL="https://api.example.com",
+                MPESA_CALLBACK_SECRET="s3cret",
+            ),
+            mock.patch.object(daraja, "_post", side_effect=fake_post),
+        ):
+            daraja.stk_push(amount_kes=100, phone="254712345678", account_reference="PP-ABCDEFGH", description="Petals")
+
+        self.assertEqual(calls[0]["BusinessShortCode"], "123456")
+        self.assertEqual(calls[0]["PartyB"], "654321")
+        self.assertEqual(calls[0]["TransactionType"], "CustomerBuyGoodsOnline")
 
     def test_stk_query_pending_vs_result(self):
         from apps.payments import daraja
