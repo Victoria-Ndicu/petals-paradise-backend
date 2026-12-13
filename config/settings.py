@@ -268,9 +268,7 @@ CURRENCY = "KES"
 # Minimum lead time between "now" and the start of a delivery slot.
 MIN_DELIVERY_LEAD_HOURS = int(os.environ.get("MIN_DELIVERY_LEAD_HOURS", "3"))
 MAX_DELIVERY_DAYS_AHEAD = int(os.environ.get("MAX_DELIVERY_DAYS_AHEAD", "90"))
-# Orders still awaiting payment are cancelled (and reserved stock released) after this long.
-# Payments are handled outside this service for now, so staff confirm orders manually:
-# the default is a full day. Shorten it once an online payment service is connected.
+# Orders still awaiting payment are cancelled and reserved stock is released after this delay.
 PAYMENT_TIMEOUT_MINUTES = int(os.environ.get("PAYMENT_TIMEOUT_MINUTES", "1440"))
 
 # --- M-Pesa Daraja --------------------------------------------------------

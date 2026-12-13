@@ -300,9 +300,9 @@ class OrderAccessAndFulfilmentTests(BaseTest):
         self.assertEqual(self.tracked_v.stock_quantity, 3)
         self.assertEqual(expire_stale_orders(), 0)  # idempotent
 
-    def test_order_response_has_no_payment_provider_fields(self):
+    def test_order_response_has_no_payment_details_until_a_payment_starts(self):
         r = self.place_order()
-        self.assertNotIn("payment", r.data)
+        self.assertIsNone(r.data["payment"])
         self.assertNotIn("mpesaPhone", r.data)
 
     def test_customer_cannot_change_status_via_staff_api(self):

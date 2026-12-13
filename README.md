@@ -1,12 +1,8 @@
 # Petals Paradise backend (Django + DRF, deployed on Render)
 
-Implements Phase 1 of the backend requirements: catalogue and delivery APIs, secure
-customer accounts (password + Google/Apple), server-priced orders, customer inquiries, and a
+Implements catalogue and delivery APIs, secure customer accounts (password + Google/Apple),
+server-priced orders, M-Pesa payments through Safaricom Daraja, customer inquiries, and a
 staff back office (Django admin + staff API).
-
-**Payments are not part of this repo.** They will live in a separate repository/service. Until
-then orders are created as `pending_payment` and staff confirm them manually (see "Payments
-integration seam" below).
 
 ## Run locally
 
@@ -190,26 +186,33 @@ preferred contact remain available to staff for follow-up.
 - Product `id` is the slug. Variant `id` is numeric. Stock is reported as
   `made_to_order | in_stock | out_of_stock`, never as a fabricated count.
 
-## Payments integration seam
+## M-Pesa payments
 
-Payment code (M-Pesa/Daraja) was removed from this repo on purpose. What remains is
-payment-agnostic:
+Orders are priced by the server and start as `pending_payment`. An authenticated customer
+starts an STK Push with `POST /api/v1/orders/{orderId}/payments/mpesa`, sending an
+`Idempotency-Key` header and `{"phoneNumber": "0712345678"}`. Payment status and any M-Pesa
+receipt are included in `GET /api/v1/orders/{orderId}`. A successful callback is matched to
+the stored checkout request, checked against the expected amount and receipt, then verified
+with Daraja before the order is confirmed. A successful status query without a matching
+callback is held for staff review and does not confirm the order.
 
-- Orders start as `pending_payment` and carry `totalKes` (server-computed) and `reference`.
-- `apps.orders.services.confirm_order_payment(order_id, actor=None, note=...)` is the single
-  function that means "this order is paid". It is idempotent, moves the order to `confirmed`,
-  and schedules the customer payment-confirmation email after commit. It returns `"confirmed"`, `"already"` or
-  `"cancelled"` (the order was cancelled first: the payments service must handle the refund).
-  Staff use it today via `POST /api/v1/admin/orders/{id}/status {"status": "confirmed"}`.
-- Orders still awaiting payment are cancelled and their reserved stock released after
-  `PAYMENT_TIMEOUT_MINUTES` (default 1440 = 24h, because staff confirm manually for now).
-  Shorten it when online payment is connected.
-- Customers cannot confirm their own orders, and staff cannot fulfil an unpaid order.
+Configure these environment variables for sandbox:
 
-When the payments repo is ready, decide whether it runs as its own service (calls a
-server-to-server endpoint you add here) or is added back as a Django app that calls
-`confirm_order_payment`. The order's payer phone is no longer collected at order time; the
-payment step should ask for it.
+- `MPESA_ENV=sandbox`, `MPESA_ACCOUNT_TYPE=paybill`, `MPESA_SHORTCODE=174379`
+- `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, and `MPESA_PASSKEY` from the Daraja sandbox
+- `MPESA_CALLBACK_BASE_URL` as the public HTTPS API origin, and a random
+  `MPESA_CALLBACK_SECRET` for the callback URL
+
+The callback URL is `{MPESA_CALLBACK_BASE_URL}/api/v1/webhooks/mpesa/{MPESA_CALLBACK_SECRET}`.
+The deployment must be publicly reachable over HTTPS for Safaricom to call it.
+`expire_unpaid_orders` also reconciles pending payments and should run every few minutes.
+
+For production Paybill, set `MPESA_ENV=production` and `MPESA_ACCOUNT_TYPE=paybill`, with the
+production shortcode and matching passkey. For a production Till, set
+`MPESA_ACCOUNT_TYPE=till`, `MPESA_SHORTCODE` to the head-office shortcode, and
+`MPESA_TILL_NUMBER` to the Till number; the integration selects
+`CustomerBuyGoodsOnline` and uses the store shortcode for the password. Sandbox is restricted
+to the Paybill profile (`CustomerPayBillOnline`).
 
 ## Sign in with Google / Apple
 

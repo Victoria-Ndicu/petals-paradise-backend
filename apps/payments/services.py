@@ -4,7 +4,7 @@ Rules enforced here:
 * The amount sent to Safaricom is always ``order.total_kes`` computed server-side.
 * A payment becomes ``paid`` (and the order ``confirmed``) only after a callback
   reporting success that matches our stored request AND an STK status query
-  confirming it (or, if the callback never arrives, the status query alone).
+  confirming it. A status query without a matching callback is sent for staff review.
 * Callbacks/queries are idempotent: replays never create a second transition.
 """
 import logging
@@ -185,11 +185,23 @@ def _apply_query_result(payment_id, result: daraja.StkQueryResult) -> Payment:
             payment.save(update_fields=["last_status_check_at"])
             return payment
         if result.result_code == 0:
+            has_success_callback = (
+                payment.callback_received_at is not None
+                and payment.callback_result_code == 0
+                and payment.callback_amount == Decimal(payment.amount_kes)
+                and bool(payment.mpesa_receipt)
+            )
+            if not has_success_callback:
+                payment.needs_review = True
+                payment.review_reason = "success_query_without_callback"
+                payment.save(update_fields=["last_status_check_at", "needs_review", "review_reason"])
+                return payment
             _mark_paid(payment, receipt=payment.mpesa_receipt)
+            if payment.review_reason == "success_query_without_callback":
+                payment.needs_review = False
+                payment.review_reason = ""
+                payment.save(update_fields=["needs_review", "review_reason", "updated_at"])
         else:
-            payment.callback_result_code = result.result_code
-            payment.callback_result_desc = result.result_desc
-            payment.save(update_fields=["callback_result_code", "callback_result_desc"])
             _mark_failed(payment, result.result_code)
         return payment
 
@@ -223,7 +235,7 @@ def reconcile_payment(payment_id, force: bool = False) -> bool:
 
 
 def maybe_reconcile(order: Order) -> bool:
-    """Used when the browser polls: resolve a long-pending payment ourselves."""
+    """Recheck eligible pending attempts when the customer polls an order."""
     changed = False
     for p in order.payments.all():
         if p.status == Payment.Status.PENDING and p.checkout_request_id:

@@ -1,3 +1,4 @@
+import base64
 from datetime import timedelta
 from unittest import mock
 
@@ -239,13 +240,15 @@ class PaymentTests(BaseTest):
         self.assertEqual(Order.objects.get(pk=self.order_id).status, "confirmed")
 
     # ---- reconciliation / expiry ----------------------------------------
-    def test_missing_callback_is_resolved_by_status_poll(self):
+    def test_status_query_without_callback_does_not_confirm_payment(self):
         self.start_payment()
         Payment.objects.update(created_at=timezone.now() - timedelta(minutes=2))
         with mock.patch("apps.payments.daraja.stk_query", return_value=daraja.StkQueryResult(0, "ok")):
             data = self.client.get(f"/api/v1/orders/{self.order_id}").data
-        self.assertEqual(data["status"], "confirmed")
-        self.assertEqual(data["payment"]["status"], "paid")
+        self.assertEqual(data["status"], "pending_payment")
+        self.assertEqual(data["payment"]["status"], "pending")
+        self.assertTrue(Payment.objects.get().needs_review)
+        self.assertEqual(Payment.objects.get().review_reason, "success_query_without_callback")
 
     def test_poll_does_not_hammer_safaricom_for_fresh_payments(self):
         self.start_payment()
@@ -334,6 +337,10 @@ class DarajaClientTests(BaseTest):
         self.assertEqual(payload["BusinessShortCode"], "174379")
         self.assertEqual(payload["PartyB"], "174379")
         self.assertEqual(payload["TransactionType"], "CustomerPayBillOnline")
+        password = base64.b64encode(
+            f"174379test-passkey{payload['Timestamp']}".encode()
+        ).decode()
+        self.assertEqual(payload["Password"], password)
         self.assertEqual(payload["CallBackURL"], "https://api.example.com/api/v1/webhooks/mpesa/s3cret")
         self.assertEqual(res.checkout_request_id, "ws_CO_1")
 
@@ -369,11 +376,31 @@ class DarajaClientTests(BaseTest):
     def test_stk_query_pending_vs_result(self):
         from apps.payments import daraja
 
-        with mock.patch.object(daraja, "_post", return_value={"_http": 500, "errorCode": "500.001.1001", "errorMessage": "The transaction is being processed"}):
-            with self.assertRaises(daraja.DarajaPending):
-                daraja.stk_query("x")
-        with mock.patch.object(daraja, "_post", return_value={"_http": 200, "ResultCode": "1032", "ResultDesc": "cancelled"}):
-            self.assertEqual(daraja.stk_query("x").result_code, 1032)
+        config = override_settings(
+            MPESA_ENV="sandbox",
+            MPESA_ACCOUNT_TYPE="paybill",
+            MPESA_SHORTCODE="174379",
+            MPESA_TILL_NUMBER="",
+            MPESA_PASSKEY="test-passkey",
+            MPESA_CONSUMER_KEY="test-key",
+            MPESA_CONSUMER_SECRET="test-secret",
+        )
+        with config:
+            with mock.patch.object(
+                daraja,
+                "_post",
+                return_value={
+                    "_http": 500,
+                    "errorCode": "500.001.1001",
+                    "errorMessage": "The transaction is being processed",
+                },
+            ):
+                with self.assertRaises(daraja.DarajaPending):
+                    daraja.stk_query("x")
+            with mock.patch.object(
+                daraja, "_post", return_value={"_http": 200, "ResultCode": "1032", "ResultDesc": "cancelled"}
+            ):
+                self.assertEqual(daraja.stk_query("x").result_code, 1032)
 
     def test_missing_credentials_fail_cleanly(self):
         from django.test import override_settings
