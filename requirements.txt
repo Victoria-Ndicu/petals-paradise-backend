@@ -3,6 +3,7 @@ djangorestframework>=3.16,<4
 django-cors-headers>=4.7,<5
 django-filter>=25.1
 dj-database-url>=3.0,<4
+python-dotenv>=1.0,<2
 psycopg[binary]>=3.2,<4
 django-storages[s3]>=1.14,<2
 Pillow>=11,<13

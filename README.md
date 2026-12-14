@@ -9,26 +9,30 @@ staff back office (Django admin + staff API).
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export DEBUG=true            # uses SQLite and a dev-only secret key
+cp .env.example .env         # edit .env for your local configuration
 python manage.py migrate
 python manage.py seed_demo   # PLACEHOLDER products, areas, fees, slots (replace before launch)
 python manage.py createsuperuser   # phone number + name + password; this is your first staff account
 python manage.py runserver
-DEBUG=true python manage.py test tests
+python manage.py test tests
 ```
 
-On Windows PowerShell, activate the virtual environment and set the local
-development environment variables in the same terminal before running Django:
+On Windows PowerShell, create and activate the virtual environment, install dependencies,
+and copy the example configuration:
 
 ```powershell
-.\venv\Scripts\Activate.ps1
-$env:DEBUG = "true"
-$env:SECRET_KEY = "local-development-only-do-not-use-in-production"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+# Edit .env, then:
 python manage.py migrate
 python manage.py seed_demo
 python manage.py runserver
 ```
 
+The settings load `.env` automatically. Environment variables already set in the process take
+precedence over values in `.env`. The root `.env` file is gitignored; do not commit credentials.
 `DEBUG=true` enables the local SQLite fallback and development-only secret key.
 Do not use these values in production; production requires a configured
 `SECRET_KEY` and persistent `DATABASE_URL`.
@@ -203,8 +207,11 @@ Configure these environment variables for sandbox:
 - `MPESA_CALLBACK_BASE_URL` as the public HTTPS API origin, and a random
   `MPESA_CALLBACK_SECRET` for the callback URL
 
-The callback URL is `{MPESA_CALLBACK_BASE_URL}/api/v1/webhooks/mpesa/{MPESA_CALLBACK_SECRET}`.
-The deployment must be publicly reachable over HTTPS for Safaricom to call it.
+For local testing, put these values in `.env`. Set `MPESA_CALLBACK_BASE_URL` to your public HTTPS
+tunnel origin (for example, an ngrok URL) with no path; the app constructs
+`{MPESA_CALLBACK_BASE_URL}/api/v1/webhooks/mpesa/{MPESA_CALLBACK_SECRET}` for each STK Push.
+Keep the tunnel running so Safaricom can reach the callback. Use sandbox credentials and test
+numbers only.
 `expire_unpaid_orders` also reconciles pending payments and should run every few minutes.
 
 For production Paybill, set `MPESA_ENV=production` and `MPESA_ACCOUNT_TYPE=paybill`, with the
